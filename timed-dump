@@ -1,0 +1,23 @@
+#!/bin/bash
+# timed-dump NAME -- COMMAND...
+# Runs COMMAND and writes /backups/NAME.meta: start, end, seconds, exit code.
+# Exits with COMMAND's code. The .meta file is replaced only when complete.
+set -uo pipefail
+
+usage() { echo "usage: timed-dump NAME -- COMMAND..." >&2; exit 2; }
+name="${1:-}"
+[[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || usage
+shift
+[ "${1:-}" = "--" ] && shift
+[ $# -gt 0 ] || usage
+
+dir="${TIMED_DUMP_DIR:-/backups}"
+start=$(date +%s)
+"$@"
+rc=$?
+end=$(date +%s)
+
+printf '{"start": %d, "end": %d, "seconds": %d, "exit": %d}\n' \
+    "$start" "$end" "$((end - start))" "$rc" > "$dir/$name.meta.tmp" \
+    && mv -f "$dir/$name.meta.tmp" "$dir/$name.meta"
+exit "$rc"

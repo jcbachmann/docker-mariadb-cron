@@ -21,10 +21,14 @@ This image is useful for taking backups of MariaDB databases at regular interval
 
 ## Features
 
-- Based on the latest MariaDB official image.
+- Based on a pinned MariaDB version (`MARIADB_BASE_TAG` in the `Dockerfile`). `mariadb-dump` must be at least the version of the server it dumps.
 - Includes cron for scheduling tasks.
 - Uses tini as the init system for proper process management.
 - Custom entrypoint script to manage cron jobs via an environment variable.
+- Refuses to start without `CRONTAB`.
+- `MYSQL_PWD` (or `MARIADB_PASSWORD`) in the environment is written to a `0600` `~/.my.cnf`, so the crontab doesn't need the password. A `MYSQL_PWD=...` line in `CRONTAB` keeps working.
+- `timed-dump NAME -- COMMAND` runs a dump and writes `/backups/NAME.meta` (start, end, seconds, exit code).
+- No `gosu`: the base image's copy is removed, cron runs as root.
 
 ## Usage
 
@@ -49,9 +53,9 @@ docker run -d --name my_mariadb -e MARIADB_ROOT_PASSWORD=rootpassword mariadb-cr
 You can set up cron jobs by passing the `CRONTAB` environment variable. For example:
 
 ```sh
-docker run -d --name my_mariadb \
- -e MARIADB_ROOT_PASSWORD=rootpassword \
- -e CRONTAB="\* \* \* \* \* /usr/bin/mariadb-dump --host=my_mariadb --user=root --password=rootpassword --all-databases > /backups/my_mariadb-all_databases.sql" \
+docker run -d --name my_mariadb_backup \
+ -e MYSQL_PWD=rootpassword \
+ -e CRONTAB="\* \* \* \* \* /usr/bin/mariadb-dump --host=my_mariadb --user=root --skip-ssl --all-databases > /backups/my_mariadb-all_databases.sql" \
  mariadb-cron-tini
 ```
 
@@ -101,8 +105,9 @@ services:
     volumes:
       - /backups:/backups:rw
     environment:
+      MYSQL_PWD: ${MARIADB_PASSWORD}
       CRONTAB: |
-        * * * * * bash -c "mariadb-dump --host=db --user=${MARIADB_USER} --password=${MARIADB_PASSWORD} | gzip -9 > /backups/db-all_databases.sql.gz"
+        * * * * * timed-dump db -- bash -c "set -o pipefail; mariadb-dump --host=db --user=${MARIADB_USER} --skip-ssl --single-transaction --all-databases | gzip -9 > /backups/db-all_databases.sql.gz"
     networks:
       - default
 
